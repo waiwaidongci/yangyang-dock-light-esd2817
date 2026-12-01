@@ -17,15 +17,15 @@ curl --fail http://127.0.0.1:18289/api/workflow
 
 | 用户 | 角色权限 |
 |---|---|
-| analyst | 导入观测、提交计算、浏览并下载已发布产物 |
-| reviewer | 审核门槛、记录最终结论、读取审计、下载已发布产物 |
+| analyst | 导入观测、提交计算、浏览并下载已发布产物、发起换参、录入复测结论、登记揭盲 |
+| reviewer | 审核门槛、记录最终结论、签发换参、读取审计、下载已发布产物 |
 | reader | 查看观测、运行摘要和已发布产物 |
 
 ## 按班次交接
 
 1. 分析员在 08:30 从 `POST /api/auth/login` 获得令牌。
 2. 值班员通过 `GET /api/indicator-optical-checks` 定位 `dock-indicator-optical-B3.csv`。自有批次通过 `POST /api/indicator-optical-checks` 以名称和 JSON 行导入。
-3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。重复请求复用 `Idempotency-Key`。
+3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。省略 `parameters` 时采用当前签发生效的参数，已排队的运行仍按入队时锁定的参数计算。重复请求复用 `Idempotency-Key`。
 4. 运行从 `queued` 进入 `running`，最终保存 `succeeded` 或 `failed`。使用 `GET /api/runs/{id}` 获取结果。该结果的 `handoff.review_ids` 列出待复核项。
 5. 审核员检查 广义 ESD 异常检测 指标 `retained_fit_probability`。门槛为 ≥ 0.01，低质量输出只能拒绝。
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
@@ -40,6 +40,16 @@ curl --fail http://127.0.0.1:18289/api/auth/login \
 ```
 
 后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一，重复上传相同内容返回同一批次 ID。
+
+## 换参盲验
+
+更换灯箱筛查参数前，须用同批盲样完成新旧参数双跑验证，同一时刻只允许一个进行中的换参。
+
+1. 分析员向 `POST /api/parameter-changes` 提交 `dataset_id`（盲样批次）与 `proposed_parameters`。系统锁定当前生效参数为基线，用新旧参数各跑一次原筛查并保存每灯结论。
+2. 分析员向 `PUT /api/parameter-changes/{id}/retest-verdicts` 一次性录入覆盖全部盲样的独立复测结论（`faulty` 或 `sound`），录入后不可更改。
+3. 审核员向 `POST /api/parameter-changes/{id}/certify` 签发。仅当新参数漏检更少、误报不增且过原放行门槛（`retained_fit_probability ≥ 0.01`）时签发成功，新参数随即对后续提交的运行生效。重复签发返回同一凭证，不会重复换参。
+4. 维修岗领走复测结论由分析员向 `POST /api/parameter-changes/{id}/unblind` 登记，领走即揭盲。揭盲先于签发：工单作废，须换盲样整批重验——已揭盲的灯箱永久失去盲样资格，含这些灯箱条码的批次不能再锁定。签发先于揭盲：凭证仍然有效，揭盲仅作记录。
+5. 下游从 `GET /api/parameter-changes/{id}/certificate` 按凭证回读盲验依据：批次 SHA-256、两次筛查的每灯结论、独立复测结论、漏检与误报计数及门槛判定。
 
 ## 业务发布接口
 

@@ -11,7 +11,8 @@ from src.enums import RunState
 class RunInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dataset_id: UUID
-    parameters: Parameters = Parameters()
+    # Omit to use the parameters currently certified for subsequent batches.
+    parameters: Parameters | None = None
 
 
 class RunItem(BaseModel):

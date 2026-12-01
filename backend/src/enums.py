@@ -17,3 +17,14 @@ class RunState(StrEnum):
 class Verdict(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
+
+
+class ChangeState(StrEnum):
+    LOCKED = "locked"
+    CERTIFIED = "certified"
+    VOID = "void"
+
+
+class RetestVerdict(StrEnum):
+    FAULTY = "faulty"
+    SOUND = "sound"
